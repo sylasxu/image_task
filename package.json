@@ -1,0 +1,35 @@
+{
+  "name": "image-task",
+  "version": "1.0.0",
+  "description": "AI Image Generation & Editing - Interview Task",
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "env:init": "node scripts/init-env.js",
+    "setup": "bun run env:init && bun install && bun run docker:up && echo '等待数据库启动...' && sleep 5 && bun run db:push",
+    "build": "turbo run build",
+    "clean": "turbo run clean && rm -rf node_modules **/*/node_modules",
+    "docker:up": "docker compose -f docker/docker-compose.yml up -d",
+    "docker:down": "docker compose -f docker/docker-compose.yml down",
+    "docker:logs": "docker compose -f docker/docker-compose.yml logs -f",
+    "db:push": "cd packages/db && bunx drizzle-kit push --force",
+    "db:studio": "turbo run db:studio",
+    "dev": "turbo run dev",
+    "dev:api": "turbo run dev --filter=@image-task/api",
+    "dev:web": "turbo run dev --filter=@image-task/web",
+    "type-check": "turbo run type-check",
+    "regression": "bun scripts/regression.ts"
+  },
+  "packageManager": "bun@1.3.4",
+  "devDependencies": {
+    "turbo": "^2.6.1",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "@sinclair/typebox": "^0.34.8",
+    "typescript": "^5.9.3"
+  }
+}

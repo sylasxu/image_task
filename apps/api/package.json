@@ -1,0 +1,30 @@
+{
+  "name": "@image-task/api",
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "dev": "bun --env-file=../../.env --watch --silent src/index.ts",
+    "build": "bun build src/index.ts --outdir dist --target bun",
+    "start": "bun dist/index.js",
+    "type-check": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@ai-sdk/moonshotai": "^2.0.0",
+    "@ai-sdk/openai": "^3.0.63",
+    "@ai-sdk/provider": "^1.1.3",
+    "@elysiajs/cors": "^1.1.1",
+    "@image-task/db": "workspace:*",
+    "@image-task/utils": "workspace:*",
+    "@sinclair/typebox": "^0.34.8",
+    "ai": "^6.0.5",
+    "dotenv": "^17.2.3",
+    "drizzle-orm": "^0.44.7",
+    "elysia": "^1.1.0",
+    "postgres": "^3.4.3"
+  },
+  "devDependencies": {
+    "@image-task/ts-config": "workspace:*",
+    "@types/node": "^24.10.1",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,15 @@
+node_modules
+.next
+.turbo
+dist
+
+# env (含密钥，不要提交)
+.env
+.env.local
+.env.*.local
+
+# build artifacts
+*.tsbuildinfo
+
+# os
+.DS_Store

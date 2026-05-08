@@ -1,0 +1,34 @@
+name: image-task
+
+services:
+  postgres:
+    platform: linux/amd64
+    build:
+      context: ./postgres
+      dockerfile: Dockerfile
+    image: image-task/postgres:pgvector-postgis
+    container_name: image-task-db
+    restart: always
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: image_task
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=256MB"
+      - "-c"
+      - "max_connections=200"
+    volumes:
+      - image-task-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d image_task"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  image-task-postgres-data:
