@@ -1,199 +1,357 @@
 'use client';
 
-import { useState, useRef, useCallback, useEffect } from 'react';
-import { ChatMessage } from '../components/chat-message';
-import { streamChat, loadHistory, type ChatMessage as ChatMessageType } from '../lib/api';
+import { useState, useCallback, useEffect } from 'react';
+import { Image, PanelLeft } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  Conversation,
+  ConversationContent,
+  ConversationEmptyState,
+} from '@/components/ai-elements/conversation';
+import { Message, MessageContent } from '@/components/ai-elements/message';
+import {
+  PromptInput,
+  PromptInputBody,
+  PromptInputTextarea,
+  PromptInputFooter,
+  PromptInputSubmit,
+  PromptInputTools,
+  PromptInputActionMenu,
+  PromptInputActionMenuTrigger,
+  PromptInputActionMenuContent,
+  PromptInputActionMenuItem,
+  PromptInputProvider,
+  usePromptInputController,
+} from '@/components/ai-elements/prompt-input';
+import { Sidebar } from '@/components/sidebar';
+import { ImageWidget } from '@/components/image-widget';
+import {
+  streamChat,
+  loadHistory,
+  historyToAppMessages,
+  type AppMessage,
+} from '@/lib/api';
 
-export default function Home() {
-  const [messages, setMessages] = useState<ChatMessageType[]>([]);
-  const [input, setInput] = useState('');
-  const [conversationId, setConversationId] = useState<string | undefined>();
-  const [isLoading, setIsLoading] = useState(false);
-  const [streamingText, setStreamingText] = useState('');
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, []);
-
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages, streamingText, scrollToBottom]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!input.trim() || isLoading) return;
-
-    const userInput = input.trim();
-    setInput('');
-    setIsLoading(true);
-    setStreamingText('');
-
-    // 乐观添加用户消息
-    const userMsg: ChatMessageType = {
-      id: `user_${Date.now()}`,
-      role: 'user',
-      messageType: 'text',
-      text: userInput,
-      content: { text: userInput },
-      createdAt: new Date().toISOString(),
-    };
-    setMessages((prev) => [...prev, userMsg]);
-
-    let assistantText = '';
-    let currentConvId = conversationId;
-
-    await streamChat(userInput, conversationId, {
-      onConversationId: (id) => {
-        if (!currentConvId) {
-          currentConvId = id;
-          setConversationId(id);
-        }
-      },
-      onTextDelta: (text) => {
-        assistantText += text;
-        setStreamingText(assistantText);
-      },
-      onToolResult: (result) => {
-        // tool result 会在 onComplete 后通过刷新历史拿到
-        console.log('Tool result:', result);
-      },
-      onComplete: async (text) => {
-        setStreamingText('');
-        setIsLoading(false);
-
-        // 刷新历史消息
-        if (currentConvId) {
-          const history = await loadHistory(currentConvId);
-          setMessages(history);
-        }
-      },
-      onError: (message) => {
-        setStreamingText('');
-        setIsLoading(false);
-        const errorMsg: ChatMessageType = {
-          id: `error_${Date.now()}`,
-          role: 'assistant',
-          messageType: 'widget_error',
-          text: message,
-          content: { text: message },
-          createdAt: new Date().toISOString(),
-        };
-        setMessages((prev) => [...prev, errorMsg]);
-      },
-    });
-  };
-
-  const handleEditImage = useCallback((imageId: string, instruction: string) => {
-    setInput(`编辑图像 ${imageId}：${instruction}`);
-  }, []);
-
-  const handleNewChat = () => {
-    setConversationId(undefined);
-    setMessages([]);
-    setInput('');
-    setStreamingText('');
-  };
+function ChatInputArea({
+  status,
+  onStop,
+  onSubmit,
+  onSuggestion,
+}: {
+  status: 'ready' | 'submitted' | 'streaming' | 'error';
+  onStop: () => void;
+  onSubmit: (text: string) => void;
+  onSuggestion: (text: string) => void;
+}) {
+  const controller = usePromptInputController();
+  const isGenerating = status === 'submitted' || status === 'streaming';
 
   return (
-    <main className="flex flex-col h-screen bg-neutral-50">
-      {/* Header */}
-      <header className="flex items-center justify-between px-6 py-4 bg-white border-b border-neutral-200">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm">
-            AI
-          </div>
-          <h1 className="font-semibold text-lg">Image Studio</h1>
-        </div>
-        <button
-          onClick={handleNewChat}
-          className="text-sm px-4 py-2 rounded-lg border border-neutral-200 hover:bg-neutral-50 transition"
-        >
-          新对话
-        </button>
-      </header>
-
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 py-6 space-y-4">
-        {messages.length === 0 && !isLoading && (
-          <div className="flex flex-col items-center justify-center h-full text-neutral-400 space-y-4">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-100 to-purple-100 flex items-center justify-center">
-              <svg className="w-8 h-8 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9.53 16.122a3 3 0 00-5.78 1.128 2.25 2.25 0 01-2.4 2.245 4.5 4.5 0 008.4-2.245c0-.399-.078-.78-.22-1.128zm0 0a15.998 15.998 0 003.388-1.62m-5.048 4.025a3 3 0 01-4.293 0l-3.171-3.172a3 3 0 010-4.292l7.07-7.071a3 3 0 014.293 0l3.171 3.172a3 3 0 010 4.292l-7.07 7.07z" />
-              </svg>
-            </div>
-            <p className="text-lg font-medium">试试描述你想要的图像</p>
-            <div className="flex gap-2 flex-wrap justify-center max-w-md">
-              {['画一只穿西装的猫', '生成一张赛博朋克风格的城市夜景', '把天空换成晚霞'].map((q) => (
-                <button
-                  key={q}
-                  onClick={() => setInput(q)}
-                  className="text-sm px-4 py-2 rounded-full bg-white border border-neutral-200 hover:border-blue-300 hover:bg-blue-50 transition text-neutral-600"
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {messages.map((msg) => (
-          <ChatMessage
-            key={msg.id}
-            id={msg.id}
-            role={msg.role}
-            messageType={msg.messageType}
-            text={msg.text}
-            content={msg.content}
-            onEditImage={handleEditImage}
-          />
-        ))}
-
-        {streamingText && (
-          <ChatMessage
-            id="streaming"
-            role="assistant"
-            messageType="text"
-            text={streamingText}
-            content={{ text: streamingText }}
-          />
-        )}
-
-        {isLoading && !streamingText && (
-          <div className="flex justify-start">
-            <div className="bg-white border border-neutral-200 rounded-2xl px-4 py-3">
-              <div className="flex gap-1">
-                <div className="w-2 h-2 rounded-full bg-neutral-300 animate-bounce" style={{ animationDelay: '0ms' }} />
-                <div className="w-2 h-2 rounded-full bg-neutral-300 animate-bounce" style={{ animationDelay: '150ms' }} />
-                <div className="w-2 h-2 rounded-full bg-neutral-300 animate-bounce" style={{ animationDelay: '300ms' }} />
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div ref={messagesEndRef} />
-      </div>
-
-      {/* Input */}
-      <div className="px-4 py-4 bg-white border-t border-neutral-200">
-        <form onSubmit={handleSubmit} className="max-w-3xl mx-auto flex gap-3">
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="描述你想要的图像，或输入编辑指令..."
-            className="flex-1 px-4 py-3 rounded-xl border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-neutral-50"
-            disabled={isLoading}
-          />
-          <button
-            type="submit"
-            disabled={isLoading || !input.trim()}
-            className="px-6 py-3 rounded-xl bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
-          >
-            发送
-          </button>
-        </form>
-      </div>
-    </main>
+    <PromptInput
+      onSubmit={({ text }) => {
+        if (!text.trim() || isGenerating) return;
+        onSubmit(text);
+      }}
+      className="px-4 py-4"
+    >
+      <PromptInputBody>
+        <PromptInputTextarea
+          placeholder="描述你想要的图像..."
+          disabled={isGenerating}
+        />
+      </PromptInputBody>
+      <PromptInputFooter>
+        <PromptInputTools>
+          <PromptInputActionMenu>
+            <PromptInputActionMenuTrigger tooltip="快捷指令" />
+            <PromptInputActionMenuContent>
+              <PromptInputActionMenuItem
+                onSelect={() => onSuggestion('画一只穿西装的猫')}
+              >
+                画一只穿西装的猫
+              </PromptInputActionMenuItem>
+              <PromptInputActionMenuItem
+                onSelect={() => onSuggestion('生成赛博朋克城市夜景')}
+              >
+                生成赛博朋克城市夜景
+              </PromptInputActionMenuItem>
+              <PromptInputActionMenuItem
+                onSelect={() => onSuggestion('把天空换成晚霞')}
+              >
+                把天空换成晚霞
+              </PromptInputActionMenuItem>
+            </PromptInputActionMenuContent>
+          </PromptInputActionMenu>
+        </PromptInputTools>
+        <PromptInputSubmit
+          status={status}
+          onStop={onStop}
+          disabled={!controller.textInput.value.trim() && !isGenerating}
+        />
+      </PromptInputFooter>
+    </PromptInput>
   );
+}
+
+export default function Home() {
+  const [messages, setMessages] = useState<AppMessage[]>([]);
+  const [conversationId, setConversationId] = useState<string | undefined>();
+  const [status, setStatus] = useState<'ready' | 'submitted' | 'streaming' | 'error'>('ready');
+  const [streamingText, setStreamingText] = useState('');
+  const [error, setError] = useState<string | undefined>();
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  const handleSuggestion = useCallback(
+    (text: string) => {
+      const event = new CustomEvent('set-prompt-input', { detail: text });
+      window.dispatchEvent(event);
+    },
+    []
+  );
+
+  const handleSubmit = useCallback(
+    async (input: string) => {
+      if (!input.trim() || status !== 'ready') return;
+
+      setStatus('submitted');
+      setStreamingText('');
+      setError(undefined);
+
+      const userMsg: AppMessage = {
+        id: `user_${Date.now()}`,
+        role: 'user',
+        parts: [{ type: 'text', text: input }],
+      };
+      setMessages((prev) => [...prev, userMsg]);
+
+      let currentConvId = conversationId;
+      let assistantText = '';
+
+      await streamChat(input, conversationId, {
+        onConversationId: (id) => {
+          if (!currentConvId) {
+            currentConvId = id;
+            setConversationId(id);
+          }
+        },
+        onTextDelta: (text) => {
+          assistantText += text;
+          setStreamingText(assistantText);
+          setStatus('streaming');
+        },
+        onToolResult: () => {
+          // tool result 会在 onComplete 后通过刷新历史拿到
+        },
+        onComplete: async () => {
+          setStreamingText('');
+          setStatus('ready');
+          if (currentConvId) {
+            const history = await loadHistory(currentConvId);
+            setMessages(historyToAppMessages(history));
+          }
+        },
+        onError: (message) => {
+          setStreamingText('');
+          setStatus('error');
+          setError(message);
+        },
+      });
+    },
+    [conversationId, status]
+  );
+
+  const handleStop = useCallback(() => {
+    setStatus('ready');
+    setStreamingText('');
+  }, []);
+
+  const handleNewChat = useCallback(() => {
+    setConversationId(undefined);
+    setMessages([]);
+    setStreamingText('');
+    setError(undefined);
+    setStatus('ready');
+  }, []);
+
+  const handleEditImage = useCallback(
+    (imageId: string, instruction: string) => {
+      const text = `编辑图像 ${imageId}：${instruction}`;
+      const event = new CustomEvent('set-prompt-input', { detail: text });
+      window.dispatchEvent(event);
+    },
+    []
+  );
+
+  const displayMessages = [...messages];
+  if (streamingText) {
+    displayMessages.push({
+      id: 'streaming',
+      role: 'assistant',
+      parts: [{ type: 'text', text: streamingText }],
+    });
+  }
+  if (error) {
+    displayMessages.push({
+      id: 'error',
+      role: 'assistant',
+      parts: [{ type: 'text', text: error }],
+    });
+  }
+
+  return (
+    <div className="flex h-screen relative">
+      {/* Background layer - reserved for future effects */}
+      <div className="fixed inset-0 z-0 bg-background" />
+
+      <div className="relative z-10 flex w-full h-full">
+        {/* Sidebar */}
+        {sidebarOpen && (
+          <Sidebar
+            onNewChat={handleNewChat}
+            currentId={conversationId}
+            onClose={() => setSidebarOpen(false)}
+          />
+        )}
+
+        {/* Main */}
+        <main className="flex flex-col flex-1 min-w-0">
+          {/* Header */}
+          <header className="flex h-14 items-center justify-between border-b px-6 shrink-0 bg-background/80 backdrop-blur-sm">
+            <div className="flex items-center gap-2.5">
+              {!sidebarOpen && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 -ml-2 text-muted-foreground hover:text-foreground"
+                  onClick={() => setSidebarOpen(true)}
+                  title="打开侧边栏"
+                >
+                  <PanelLeft className="h-4 w-4" />
+                </Button>
+              )}
+              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary">
+                <Image className="h-3.5 w-3.5 text-primary-foreground" />
+              </div>
+              <span className="text-sm font-semibold">Image Studio</span>
+            </div>
+          </header>
+
+          {/* Conversation */}
+          <Conversation className="flex-1">
+            <ConversationContent className="max-w-3xl mx-auto w-full py-8">
+              {displayMessages.length === 0 && status === 'ready' && (
+                <ConversationEmptyState
+                  icon={<Image className="h-8 w-8" />}
+                  title="AI Image Studio"
+                  description="描述你的想法，AI 将为你生成和编辑图像"
+                />
+              )}
+
+              {displayMessages.map((msg) => (
+                <Message key={msg.id} from={msg.role}>
+                  <MessageContent>
+                    {msg.parts.map((part, i) => {
+                      if (part.type === 'text') {
+                        return (
+                          <p
+                            key={i}
+                            className="whitespace-pre-wrap text-sm leading-relaxed"
+                          >
+                            {part.text}
+                          </p>
+                        );
+                      }
+
+                      if (part.type === 'tool-result') {
+                        if (part.result?.url) {
+                          return (
+                            <ImageWidget
+                              key={i}
+                              url={part.result.url}
+                              prompt={part.result.prompt}
+                              imageId={part.result.imageId}
+                              parentId={part.result.parentId}
+                              onEdit={handleEditImage}
+                            />
+                          );
+                        }
+                        if (part.result?.question) {
+                          return (
+                            <div key={i} className="space-y-2">
+                              <p className="text-sm">{part.result.question}</p>
+                              {part.result.options?.length > 0 && (
+                                <div className="flex gap-2 flex-wrap">
+                                  {part.result.options.map(
+                                    (opt: string, idx: number) => (
+                                      <span
+                                        key={idx}
+                                        className="text-xs px-3 py-1.5 rounded-full bg-muted text-muted-foreground border"
+                                      >
+                                        {opt}
+                                      </span>
+                                    )
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        }
+                      }
+
+                      return null;
+                    })}
+                  </MessageContent>
+                </Message>
+              ))}
+
+              {status === 'submitted' && !streamingText && (
+                <Message from="assistant">
+                  <MessageContent>
+                    <div className="flex items-center gap-2 text-muted-foreground text-sm">
+                      <div className="h-4 w-4 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground" />
+                      正在思考...
+                    </div>
+                  </MessageContent>
+                </Message>
+              )}
+            </ConversationContent>
+          </Conversation>
+
+          {/* Input */}
+          <div className="border-t bg-background/80 backdrop-blur-sm shrink-0">
+            <div className="max-w-3xl mx-auto w-full">
+              <PromptInputProvider>
+                <PromptInputListener onSuggestion={handleSuggestion} />
+                <ChatInputArea
+                  status={status}
+                  onStop={handleStop}
+                  onSubmit={handleSubmit}
+                  onSuggestion={handleSuggestion}
+                />
+              </PromptInputProvider>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function PromptInputListener({
+  onSuggestion,
+}: {
+  onSuggestion: (text: string) => void;
+}) {
+  const controller = usePromptInputController();
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const text = (e as CustomEvent).detail;
+      controller.textInput.setInput(text);
+    };
+    window.addEventListener('set-prompt-input', handler);
+    return () => window.removeEventListener('set-prompt-input', handler);
+  }, [controller]);
+
+  return null;
 }

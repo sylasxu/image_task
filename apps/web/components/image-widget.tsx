@@ -1,16 +1,32 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+
 interface ImageWidgetProps {
   url: string;
   prompt?: string;
   imageId?: string;
   parentId?: string | null;
   onEdit?: (imageId: string, prompt: string) => void;
+  className?: string;
 }
 
-export function ImageWidget({ url, prompt, imageId, parentId, onEdit }: ImageWidgetProps) {
+export function ImageWidget({
+  url,
+  prompt,
+  imageId,
+  parentId,
+  onEdit,
+  className,
+}: ImageWidgetProps) {
   return (
-    <div className="rounded-xl overflow-hidden bg-neutral-100 border border-neutral-200 max-w-sm">
+    <div
+      className={cn(
+        'rounded-xl overflow-hidden border bg-card max-w-sm shadow-sm',
+        className
+      )}
+    >
       <img
         src={url}
         alt={prompt || '生成的图像'}
@@ -19,32 +35,38 @@ export function ImageWidget({ url, prompt, imageId, parentId, onEdit }: ImageWid
       />
       <div className="p-3 space-y-2">
         {prompt && (
-          <p className="text-sm text-neutral-600 line-clamp-2">{prompt}</p>
+          <p className="text-sm text-muted-foreground line-clamp-2">{prompt}</p>
         )}
         {imageId && onEdit && (
           <div className="flex gap-2 flex-wrap">
-            <button
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs rounded-full px-3"
               onClick={() => onEdit(imageId, '把风格改成动漫')}
-              className="text-xs px-2 py-1 rounded-full bg-blue-100 text-blue-700 hover:bg-blue-200 transition"
             >
               改动漫风
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs rounded-full px-3"
               onClick={() => onEdit(imageId, '把色调改成暖色')}
-              className="text-xs px-2 py-1 rounded-full bg-orange-100 text-orange-700 hover:bg-orange-200 transition"
             >
               改暖色调
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs rounded-full px-3"
               onClick={() => onEdit(imageId, '提高分辨率')}
-              className="text-xs px-2 py-1 rounded-full bg-green-100 text-green-700 hover:bg-green-200 transition"
             >
               高清重绘
-            </button>
+            </Button>
           </div>
         )}
         {parentId && (
-          <span className="text-xs text-neutral-400">编辑版本</span>
+          <span className="text-xs text-muted-foreground">编辑版本</span>
         )}
       </div>
     </div>
