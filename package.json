@@ -12,7 +12,7 @@
     "setup": "bun run env:init && bun install && bun run docker:up && echo '等待数据库启动...' && sleep 5 && bun run db:push",
     "build": "turbo run build",
     "clean": "turbo run clean && rm -rf node_modules **/*/node_modules",
-    "docker:up": "docker compose -f docker/docker-compose.yml up -d",
+    "docker:up": "docker compose -f docker/docker-compose.yml up -d --wait",
     "docker:down": "docker compose -f docker/docker-compose.yml down",
     "docker:logs": "docker compose -f docker/docker-compose.yml logs -f",
     "db:push": "cd packages/db && bunx drizzle-kit push --force",
