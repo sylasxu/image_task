@@ -4,15 +4,65 @@ import type { ToolContext } from './create-tool';
 import { createT2I, createImageEdit } from '../lib/dashscope';
 import { saveImage, getImageById } from '../db/messages';
 
-function aspectToSize(aspectRatio?: string): string {
-  switch (aspectRatio) {
-    case '16:9': return '1280*720';
-    case '9:16': return '720*1280';
-    case '4:3': return '1024*768';
-    case '3:4': return '768*1024';
-    case '1:1':
-    default: return '1024*1024';
+const RATIO_MAP: Record<string, [number, number]> = {
+  '21:9': [21, 9],
+  '16:9': [16, 9],
+  '3:2': [3, 2],
+  '4:3': [4, 3],
+  '1:1': [1, 1],
+  '3:4': [3, 4],
+  '2:3': [2, 3],
+  '9:16': [9, 16],
+};
+
+// wan2.7-image 总像素上限 2048×2048，下限 768×768，宽高比 [1:8, 8:1]
+const MAX_TOTAL = 2048 * 2048;
+const MIN_TOTAL = 768 * 768;
+const MAX_SIDE = 2048;
+
+const QUALITY_TARGET: Record<string, number> = {
+  '1K': 1024 * 1024,
+  '2K': 2048 * 2048,
+  // 4K 仅 wan2.7-image-pro 支持，前端已 disable；这里降级到 2K 以防绕过
+  '4K': 2048 * 2048,
+};
+
+function resolveImageSize(opts: ToolContext['imageOptions']): string | undefined {
+  const aspectRatio = opts?.aspectRatio;
+  const quality = opts?.quality ?? '2K';
+  const customSize = opts?.customSize;
+
+  if (customSize) {
+    const match = /^(\d+)\s*[*x×]\s*(\d+)$/.exec(customSize.trim());
+    if (!match) throw new Error(`无效的自定义尺寸：${customSize}`);
+    const w = Number(match[1]);
+    const h = Number(match[2]);
+    const total = w * h;
+    const ratio = w / h;
+    if (total > MAX_TOTAL) throw new Error(`总像素 ${total} 超过上限 ${MAX_TOTAL}`);
+    if (total < MIN_TOTAL) throw new Error(`总像素 ${total} 低于下限 ${MIN_TOTAL}`);
+    if (ratio < 1 / 8 || ratio > 8) throw new Error(`宽高比 ${w}:${h} 超出 [1:8, 8:1]`);
+    return `${w}*${h}`;
   }
+
+  if (!aspectRatio || aspectRatio === 'auto' || aspectRatio === 'custom') return undefined;
+
+  const ratio = RATIO_MAP[aspectRatio];
+  if (!ratio) return undefined;
+  const target = QUALITY_TARGET[quality] ?? QUALITY_TARGET['2K'];
+  const [a, b] = ratio;
+  const k = Math.sqrt(target / (a * b));
+  let w = Math.round(a * k);
+  let h = Math.round(b * k);
+
+  // clamp to max side while preserving ratio
+  if (w > MAX_SIDE || h > MAX_SIDE) {
+    const scale = MAX_SIDE / Math.max(w, h);
+    w = Math.round(w * scale);
+    h = Math.round(h * scale);
+  }
+
+  return `${w}*${h}`;
 }
 
 const generateImageSchema = t.Object({
@@ -32,7 +82,13 @@ export function generateImageTool(context: ToolContext) {
       const finalPrompt = params.style
         ? `${params.prompt}，${params.style}风格`
         : params.prompt;
-      const url = await createT2I(finalPrompt, aspectToSize(params.aspectRatio));
+      const optionsForSize = {
+        ...(context.imageOptions ?? {}),
+        aspectRatio:
+          context.imageOptions?.aspectRatio ?? params.aspectRatio,
+      };
+      const size = resolveImageSize(optionsForSize);
+      const url = await createT2I(finalPrompt, size, context.referenceImage);
       const saved = await saveImage({
         conversationId: context.conversationId,
         url,
@@ -45,6 +101,11 @@ export function generateImageTool(context: ToolContext) {
         imageId: saved.id,
         url,
         prompt: finalPrompt,
+        model: process.env.T2I_MODEL || 'wan2.7-image',
+        aspectRatio:
+          context.imageOptions?.aspectRatio ?? params.aspectRatio ?? 'auto',
+        quality: context.imageOptions?.quality ?? '2K',
+        size,
       };
     },
   }, context);
@@ -87,6 +148,10 @@ export function inpaintTool(context: ToolContext) {
         url,
         parentId: parent.id,
         instruction: params.instruction,
+        prompt,
+        model: process.env.EDIT_MODEL || 'wanx2.1-imageedit',
+        aspectRatio: context.imageOptions?.aspectRatio ?? 'auto',
+        quality: context.imageOptions?.quality ?? '2K',
       };
     },
   }, context);

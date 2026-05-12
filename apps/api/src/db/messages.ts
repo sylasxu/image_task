@@ -2,12 +2,13 @@ import { db, conversations, messages, images } from '@image-task/db';
 import { eq, desc } from 'drizzle-orm';
 import type { NewMessage, NewImage, NewConversation } from '@image-task/db';
 
-export async function getOrCreateConversation(conversationId?: string): Promise<string> {
+export async function getOrCreateConversation(conversationId?: string, title?: string): Promise<string> {
   if (conversationId) {
     const [existing] = await db.select().from(conversations).where(eq(conversations.id, conversationId)).limit(1);
     if (existing) return existing.id;
   }
-  const [conv] = await db.insert(conversations).values({ title: '新对话' } as NewConversation).returning();
+  const convTitle = title && title.trim() ? title.trim() : '新对话';
+  const [conv] = await db.insert(conversations).values({ title: convTitle } as NewConversation).returning();
   return conv.id;
 }
 
@@ -31,4 +32,8 @@ export async function saveImage(data: NewImage) {
 export async function getImageById(imageId: string) {
   const [img] = await db.select().from(images).where(eq(images.id, imageId)).limit(1);
   return img;
+}
+
+export async function deleteConversation(conversationId: string) {
+  await db.delete(conversations).where(eq(conversations.id, conversationId));
 }

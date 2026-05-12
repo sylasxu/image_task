@@ -4,6 +4,12 @@ import { tool, jsonSchema } from 'ai';
 
 export interface ToolContext {
   conversationId: string;
+  imageOptions?: {
+    aspectRatio?: string;
+    quality?: string;
+    customSize?: string;
+  };
+  referenceImage?: string;
 }
 
 export interface ToolConfig<TParams, TResult> {
