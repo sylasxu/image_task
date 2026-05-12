@@ -7,7 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
 export const metadata: Metadata = {
-  title: "AI Image Studio",
+  title: "Image Task",
   description: "AI Image Generation & Editing",
 };
 

@@ -39,7 +39,7 @@ export function EmptyState({ onSuggestionClick }: EmptyStateProps) {
         {/* Title */}
         <div className="text-center space-y-1.5">
           <h2 className="text-lg font-semibold text-neutral-900">
-            AI Image Studio
+            Image Task
           </h2>
           <p className="text-sm text-neutral-500">
             描述你的想法，AI 将为你生成和编辑图像

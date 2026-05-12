@@ -1,8 +1,10 @@
 import type { UIMessage } from 'ai';
+import { api } from './eden';
 
 export interface ChatCallbacks {
   onConversationId?: (id: string) => void;
   onTextDelta?: (text: string) => void;
+  onToolCallStart?: (toolName: string, args: any) => void;
   onToolResult?: (result: any) => void;
   onComplete?: (text: string) => void;
   onError?: (message: string) => void;
@@ -33,70 +35,118 @@ export interface AppMessage {
   createdAt?: Date;
 }
 
+export interface ImageOptions {
+  aspectRatio?:
+    | 'auto'
+    | '21:9'
+    | '16:9'
+    | '3:2'
+    | '4:3'
+    | '1:1'
+    | '3:4'
+    | '2:3'
+    | '9:16'
+    | 'custom';
+  quality?: '1K' | '2K' | '4K';
+  customSize?: string; // "1728*2304"
+}
+
+function isAbortError(err: unknown): boolean {
+  if (!err) return false;
+  if (err instanceof DOMException && err.name === 'AbortError') return true;
+  const name = (err as { name?: string }).name;
+  return name === 'AbortError';
+}
+
 export async function streamChat(
   input: string,
   conversationId: string | undefined,
-  callbacks: ChatCallbacks
+  callbacks: ChatCallbacks,
+  imageOptions?: ImageOptions,
+  imageUrl?: string,
+  signal?: AbortSignal
 ) {
-  const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:1115'}/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ input, conversationId }),
-  });
+  if (signal?.aborted) return;
 
-  if (!res.ok || !res.body) {
+  let response: Awaited<ReturnType<typeof api.chat.post>>;
+  try {
+    response = await api.chat.post(
+      { input, conversationId, imageOptions, imageUrl },
+      { fetch: { signal } }
+    );
+  } catch (err) {
+    if (isAbortError(err)) return;
+    callbacks.onError?.((err as Error)?.message ?? '网络请求失败');
+    return;
+  }
+
+  const { data, error } = response;
+
+  if (error) {
+    const message =
+      (error.value as { message?: string } | undefined)?.message ??
+      '网络请求失败';
+    callbacks.onError?.(message);
+    return;
+  }
+
+  if (!data) {
     callbacks.onError?.('网络请求失败');
     return;
   }
 
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n\n');
-    buffer = lines.pop() || '';
-
-    for (const block of lines) {
-      const eventMatch = block.match(/^event: (\w+)/m);
-      const dataMatch = block.match(/^data: (.+)$/m);
-      if (!eventMatch || !dataMatch) continue;
-
-      const event = eventMatch[1];
-      const data = JSON.parse(dataMatch[1]);
+  try {
+    for await (const chunk of data) {
+      if (signal?.aborted) return;
+      const event = (chunk as { event?: string }).event;
+      const payload = (chunk as { data?: any }).data;
+      if (!event) continue;
 
       switch (event) {
         case 'conversation-id':
-          callbacks.onConversationId?.(data.conversationId);
+          callbacks.onConversationId?.(payload.conversationId);
           break;
         case 'text':
-          callbacks.onTextDelta?.(data.text);
+          callbacks.onTextDelta?.(payload.text);
+          break;
+        case 'tool-call-start':
+          callbacks.onToolCallStart?.(payload.toolName, payload.args);
           break;
         case 'tool-result':
-          callbacks.onToolResult?.(data);
+          callbacks.onToolResult?.(payload);
           break;
         case 'response-complete':
-          callbacks.onComplete?.(data.text);
+          callbacks.onComplete?.(payload.text);
           break;
         case 'error':
-          callbacks.onError?.(data.message);
+          callbacks.onError?.(payload.message);
           break;
       }
     }
+  } catch (err) {
+    if (isAbortError(err)) return;
+    callbacks.onError?.((err as Error)?.message ?? '流读取异常');
   }
 }
 
-export async function loadHistory(conversationId: string): Promise<HistoryMessage[]> {
-  const res = await fetch(
-    `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:1115'}/chat/history?conversationId=${conversationId}`
-  );
-  if (!res.ok) return [];
-  const data = await res.json();
-  return data.messages || [];
+export async function loadHistory(
+  conversationId: string
+): Promise<HistoryMessage[]> {
+  const { data } = await api.chat.history.get({ query: { conversationId } });
+  return (data?.messages as HistoryMessage[] | undefined) ?? [];
+}
+
+export async function loadConversations(): Promise<
+  { id: string; title: string; updatedAt: string }[]
+> {
+  const { data } = await api.chat.conversations.get();
+  return (data?.conversations as
+    | { id: string; title: string; updatedAt: string }[]
+    | undefined) ?? [];
+}
+
+export async function deleteConversation(id: string): Promise<void> {
+  await api.chat.conversations({ id }).delete();
 }
 
 export function historyToAppMessages(history: HistoryMessage[]): AppMessage[] {
@@ -117,6 +167,9 @@ export function historyToAppMessages(history: HistoryMessage[]): AppMessage[] {
           imageId: msg.content.imageId,
           prompt: msg.content.prompt,
           parentId: msg.content.parentId,
+          model: msg.content.model,
+          aspectRatio: msg.content.aspectRatio,
+          quality: msg.content.quality,
         },
       });
     }
@@ -129,6 +182,17 @@ export function historyToAppMessages(history: HistoryMessage[]): AppMessage[] {
         result: {
           question: msg.content.question,
           options: msg.content.options,
+        },
+      });
+    }
+
+    if (msg.messageType === 'widget_error' && msg.content?.error) {
+      parts.push({
+        type: 'tool-result',
+        toolCallId: msg.content.toolCall?.id || `call_${msg.id}`,
+        toolName: msg.content.toolCall?.name || 'generate_image',
+        result: {
+          error: msg.content.error,
         },
       });
     }
