@@ -257,7 +257,7 @@ export function ImageOptionsPopover({ value, onChange }: Props) {
     <Popover>
       <PopoverTrigger
         className={cn(
-          'flex items-center gap-1.5 rounded-[8px] border border-[#0000000d] bg-background px-3 h-8 text-xs font-medium text-[#0f1419] transition-all cursor-pointer hover:border-[#0000001a] hover:bg-accent',
+          'flex items-center gap-1.5 rounded-[8px] border border-[#0000000d] bg-background px-3 h-8 text-xs font-medium text-[oklch(0.371_0_0)] transition-all cursor-pointer hover:border-[#0000001a] hover:bg-accent',
           'data-[popup-open]:border-[#0000001a] data-[popup-open]:bg-accent',
         )}
       >

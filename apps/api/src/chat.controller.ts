@@ -34,6 +34,7 @@ export const chatController = new Elysia({ prefix: '/chat' })
             t: Date.now(),
             type: part.type,
             ...('text' in part ? { text: part.text } : {}),
+            ...('delta' in part ? { delta: part.delta } : {}),
             ...('id' in part ? { id: part.id } : {}),
             ...('toolName' in part ? { toolName: (part as any).toolName } : {}),
             ...('toolCallId' in part ? { toolCallId: (part as any).toolCallId } : {}),
@@ -43,10 +44,15 @@ export const chatController = new Elysia({ prefix: '/chat' })
             ...('rawValue' in part ? { rawValue: (part as any).rawValue } : {}),
           });
           switch (part.type) {
-            case 'text-delta':
+            case 'text-delta': {
               fullText += part.text;
               yield sse({ event: 'text', data: { text: part.text } });
               break;
+            }
+            case 'reasoning-delta': {
+              yield sse({ event: 'reasoning', data: { text: part.text } });
+              break;
+            }
             case 'tool-call': {
               const normalized = {
                 toolCallId: part.toolCallId,

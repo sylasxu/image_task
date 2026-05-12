@@ -4,6 +4,7 @@ import { api } from './eden';
 export interface ChatCallbacks {
   onConversationId?: (id: string) => void;
   onTextDelta?: (text: string) => void;
+  onReasoningDelta?: (text: string) => void;
   onToolCallStart?: (toolName: string, args: any) => void;
   onToolResult?: (result: any) => void;
   onComplete?: (text: string) => void;
@@ -108,6 +109,9 @@ export async function streamChat(
           break;
         case 'text':
           callbacks.onTextDelta?.(payload.text);
+          break;
+        case 'reasoning':
+          callbacks.onReasoningDelta?.(payload.text);
           break;
         case 'tool-call-start':
           callbacks.onToolCallStart?.(payload.toolName, payload.args);

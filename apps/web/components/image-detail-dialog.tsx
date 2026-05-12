@@ -125,7 +125,7 @@ export function ImageDetailDialog({
       >
         <DialogTitle className="sr-only">图片详情</DialogTitle>
 
-        <div className="flex min-h-0 items-start bg-muted">
+        <div className="flex min-h-0 items-stretch bg-muted">
           {/* 左：大图 */}
           <div
             className="w-[28rem] shrink-0 bg-muted relative overflow-hidden"
@@ -163,7 +163,7 @@ export function ImageDetailDialog({
           </div>
 
           {/* 右：信息 + 操作 */}
-          <aside className="w-80 shrink-0 flex flex-col h-full border-l bg-popover">
+          <aside className="w-80 shrink-0 flex flex-col self-stretch border-l bg-popover">
             {/* 顶部：关闭 + 下载 */}
             <header className="flex items-center justify-between gap-2 px-3 py-2.5 border-b">
               <Button

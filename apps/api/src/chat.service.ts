@@ -1,4 +1,4 @@
-import { streamText, type ModelMessage, type AssistantContent } from 'ai';
+import { streamText, extractReasoningMiddleware, wrapLanguageModel, type ModelMessage, type AssistantContent } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import { db, images, type Message } from '@image-task/db';
 import { eq, desc } from 'drizzle-orm';
@@ -31,7 +31,7 @@ const openai = createOpenAI({
   baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
 });
 
-const SYSTEM_PROMPT_BODY = `你是 AI Image Studio，一个智能图像生成与编辑助手。
+const SYSTEM_PROMPT_BODY = `你是 Image Agent，一个智能图像生成与编辑助手。
 
 核心能力：
 1. 文生图：根据用户描述生成图像
@@ -40,6 +40,7 @@ const SYSTEM_PROMPT_BODY = `你是 AI Image Studio，一个智能图像生成与
 
 工作原则：
 - **强制工具调用**：任何与图像相关的用户请求，必须调用 generate_image / inpaint / clarify 三个工具之一，**严禁用纯文本直接回应需求**。
+- **调用工具前严禁输出解释性文字**：当你决定调用工具时，不要先输出"用户意图是..."、"根据原则..."、"让我来..."、"正在为您生成..."等分析性或过渡性文字。直接调用工具，不要有任何前置旁白。工具的执行结果会自动展示给用户，你不需要替工具做铺垫或总结。
 - 用户说"画一张..."、"生成..."、"创建..."、明确说明要画什么 → 调用 generate_image
 - 用户说"把XX改成YY"、"修改..."、"删掉..." → 调用 inpaint
 - 用户描述不够具体 → 调用 clarify。判定标准:用户输入**只给了主体**(如"画只猫"、"日落"、"机器人")但**没有补充风格/场景/构图/氛围**任意一项,就算不够具体。**必须**在 \`options\` 字段填 3-5 个**针对该主体**的可一键采纳方向,每个方向都要把主体和风格/场景结合起来(例:用户说"画只猫" → ["戴墨镜的橘猫趴在窗台抽烟", "水墨写意黑猫卧于松石间", "赛博朋克机械猫在霓虹巷弄", "毛绒绒白猫坐在落日草地上", "蒸汽朋克绅士猫戴礼帽"])。完全没说画什么(如"画张图")也走 clarify,options 给跨主题的方向。
@@ -52,7 +53,9 @@ const SYSTEM_PROMPT_BODY = `你是 AI Image Studio，一个智能图像生成与
 - 当你之前调用 generate_image 生成了图像并获得 imageId 后，如果用户要求对该图像进行修改，请使用那个 imageId 调用 inpaint，不要重新生成
 - 对话历史中会保留 imageId 信息供你参考
 - 请始终使用中文回复用户，图像生成或编辑完成后请用中文简短说明结果
-- **极其重要**：调用 generate_image 时，prompt 必须保持用户的原始描述语言，不要做任何翻译。万相模型原生支持多语言 prompt，翻译会降低生成质量。`;
+- **极其重要**：调用 generate_image 时，prompt 必须保持用户的原始描述语言，不要做任何翻译。万相模型原生支持多语言 prompt，翻译会降低生成质量。
+- **内部思考必须用 <think> 标签包裹**：当你需要在回复前进行分析、推理、回顾历史或评估用户意图时，这些思考过程必须写在 <think>...</think> 标签内部。例如：<think>用户只说\"来个图\"，意图模糊，需要 clarify...</think>。标签内的内容不会展示给用户，只有标签外的文字才是面向用户的正式回复。
+- 严禁在 <think> 标签外输出分析性、推理性的文字。`;
 
 function buildSystemPrompt(
   imageOptions?: { aspectRatio?: string; quality?: string; customSize?: string }
@@ -207,7 +210,10 @@ export async function streamChat(
   // 多轮 tool-use 喂到 DashScope 会被 400 拒绝(InternalError.Algo.InvalidParameter)。
   // 显式用 `.chat()` 切到 Chat Completions API,消息序列化成 DashScope 能吃的格式。
   const result = streamText({
-    model: openai.chat(process.env.LLM_MODEL || 'qwen-plus'),
+    model: wrapLanguageModel({
+      model: openai.chat(process.env.LLM_MODEL || 'qwen-plus'),
+      middleware: extractReasoningMiddleware({ tagName: 'think' }),
+    }),
     system: buildSystemPrompt(imageOptions),
     messages: allMessages,
     tools: {
@@ -249,7 +255,9 @@ export async function persistAssistantMessage(
   }
 
   let messageType: 'text' | 'widget_image' | 'widget_clarify' | 'widget_error' = 'text';
-  let content: Record<string, any> = { text };
+  // 只要调用了工具,LLM 的 text 就是冗余旁白(分析/铺垫/过渡),不保存
+  const effectiveText = hasTools ? '' : text;
+  let content: Record<string, any> = { text: effectiveText };
 
   if (toolResults && toolResults.length > 0) {
     const lastResult = toolResults[toolResults.length - 1];
@@ -261,14 +269,14 @@ export async function persistAssistantMessage(
     if (lastResult.result?.error) {
       messageType = 'widget_error';
       content = {
-        text,
+        text: effectiveText,
         error: lastResult.result.error,
         toolCall: toolCallMeta,
       };
     } else if (lastResult.result?.url) {
       messageType = 'widget_image';
       content = {
-        text,
+        text: effectiveText,
         imageId: lastResult.result.imageId,
         url: lastResult.result.url,
         prompt: lastResult.result.prompt,
@@ -281,7 +289,7 @@ export async function persistAssistantMessage(
     } else if (lastResult.result?.question) {
       messageType = 'widget_clarify';
       content = {
-        text,
+        text: effectiveText,
         question: lastResult.result.question,
         options: lastResult.result.options,
         toolCall: toolCallMeta,

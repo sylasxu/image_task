@@ -20,6 +20,7 @@ import {
   SidebarMenu,
   SidebarMenuItem,
   SidebarMenuButton,
+  SidebarMenuAction,
   useSidebar,
 } from '@/components/ui/sidebar';
 
@@ -93,20 +94,19 @@ export function AppSidebar({
                     isActive={currentId === conv.id}
                     onClick={() => onSelectConversation?.(conv.id)}
                   >
-                    <span className="truncate flex-[5] min-w-0">{conv.title}</span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-6 flex-1 opacity-0 group-hover/menu-button:opacity-100 transition-opacity text-muted-foreground hover:text-destructive"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeleteTarget(conv);
-                      }}
-                      title="删除对话"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
+                    <span className="truncate">{conv.title}</span>
                   </SidebarMenuButton>
+                  <SidebarMenuAction
+                    showOnHover
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeleteTarget(conv);
+                    }}
+                    title="删除对话"
+                  >
+                    <Trash2 />
+                    <span className="sr-only">删除对话</span>
+                  </SidebarMenuAction>
                 </SidebarMenuItem>
               ))
             )}

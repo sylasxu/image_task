@@ -2,7 +2,6 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { Image, Sparkles, Copy, Check, RotateCcw, Plus } from 'lucide-react';
-import { useStickToBottomContext } from 'use-stick-to-bottom';
 import {
   SidebarProvider,
   Sidebar,
@@ -20,6 +19,7 @@ import {
   MessageContent,
   MessageActions,
   MessageAction,
+  MessageResponse,
 } from '@/components/ai-elements/message';
 import {
   PromptInput,
@@ -74,7 +74,7 @@ function MainHeader({ onNewChat }: { onNewChat: () => void }) {
           <Button
             variant="ghost"
             size="sm"
-            className="ml-auto gap-1.5 text-muted-foreground hover:text-foreground"
+            className="ml-auto gap-1.5 text-foreground hover:text-foreground"
             onClick={onNewChat}
           >
             <Plus className="size-4" />
@@ -84,18 +84,6 @@ function MainHeader({ onNewChat }: { onNewChat: () => void }) {
       )}
     </header>
   );
-}
-
-function ScrollStateBridge({
-  onChange,
-}: {
-  onChange: (atBottom: boolean) => void;
-}) {
-  const { isAtBottom } = useStickToBottomContext();
-  useEffect(() => {
-    onChange(isAtBottom);
-  }, [isAtBottom, onChange]);
-  return null;
 }
 
 function getMessageText(msg: AppMessage): string {
@@ -132,19 +120,15 @@ function formatRatioLabel(ratio: string | undefined): string | undefined {
 }
 
 // loading 区 ShinyText 的文案优先级:
-// 1. LLM 实时 text-delta(有些场景 qwen 会说"好的,正在为您..."的旁白)
-// 2. 工具名合成的兜底(qwen 对意图明确的请求不会先说话,直接 tool-call,此时需要合成文案)
-// 3. 最终兜底"✨ 创意实现中..."(还没开始任何动作)
+// 1. 工具名合成的兜底(qwen 对意图明确的请求不会先说话,直接 tool-call,此时需要合成文案)
+// 2. 最终兜底"✨ 创意分析中..."(还没开始任何动作)
 function pendingStatusText(
-  pendingText: string,
   toolCallName: string | undefined
 ): string {
-  const trimmed = pendingText.trim();
-  if (trimmed) return trimmed;
   if (toolCallName === 'generate_image') return '✨ 正在生成图像...';
   if (toolCallName === 'inpaint') return '✨ 正在编辑图像...';
   if (toolCallName === 'clarify') return '✨ 思考中...';
-  return '✨ 创意实现中...';
+  return '✨ 创意分析中...';
 }
 
 function MessageActionsBar({
@@ -256,7 +240,7 @@ function ChatInputArea({
     >
       <PromptInputBody>
         <PromptInputTextarea
-          placeholder="上传参考图、输入文字，描述你想生成的图片。"
+          placeholder="输入文字描述你想生成的图片。"
           disabled={isGenerating}
           className={compact ? 'min-h-10' : 'px-5 pt-3'}
         />
@@ -264,10 +248,10 @@ function ChatInputArea({
       <PromptInputFooter className={compact ? 'py-1' : undefined}>
         <PromptInputTools>
           <PromptInputActionMenu>
-            <PromptInputActionMenuTrigger size="sm" className="border-[#0000000d] bg-background rounded-[8px] px-3 text-xs text-[#0f1419] hover:border-[#0000001a] hover:bg-accent">
+            <PromptInputActionMenuTrigger size="sm" className="border-[#0000000d] bg-background rounded-[8px] px-3 text-xs text-[oklch(0.371_0_0)] hover:border-[#0000001a] hover:bg-accent">
               快捷指令
             </PromptInputActionMenuTrigger>
-            <PromptInputActionMenuContent>
+            <PromptInputActionMenuContent className="w-auto min-w-56">
               <PromptInputActionMenuItem
                 onClick={() => handlePreset('画一只穿西装的猫')}
               >
@@ -292,7 +276,7 @@ function ChatInputArea({
           />
         </PromptInputTools>
         <div className="flex items-center gap-2">
-          <span className="flex items-center gap-1 text-xs text-[#0f1419]">
+          <span className="flex items-center gap-1 text-xs text-[oklch(0.371_0_0)]">
             <Sparkles className="size-3" />
             0.5/张
           </span>
@@ -313,6 +297,7 @@ export default function Home() {
   const [conversationId, setConversationId] = useState<string | undefined>();
   const [status, setStatus] = useState<'ready' | 'submitted' | 'streaming' | 'error'>('ready');
   const [pendingText, setPendingText] = useState('');
+  const [pendingReasoning, setPendingReasoning] = useState('');
   const [pendingParts, setPendingParts] = useState<AppMessagePart[]>([]);
   const [pendingTool, setPendingTool] = useState(false);
   const [toolCallName, setToolCallName] = useState<string | undefined>();
@@ -323,7 +308,6 @@ export default function Home() {
   const conversationsLoaded = useRef(false);
   const streamAbortRef = useRef<AbortController | null>(null);
   const reEditImageUrlRef = useRef<string | undefined>(undefined);
-  const [isAtBottom, setIsAtBottom] = useState(true);
 
   const abortActiveStream = useCallback(() => {
     streamAbortRef.current?.abort();
@@ -352,6 +336,7 @@ export default function Home() {
 
   const resetPending = useCallback(() => {
     setPendingText('');
+    setPendingReasoning('');
     setPendingParts([]);
     setPendingTool(false);
     setToolCallName(undefined);
@@ -409,6 +394,12 @@ export default function Home() {
             if (controller.signal.aborted) return;
             assistantText += text;
             setPendingText(assistantText);
+            setPendingReasoning('');
+            setStatus('streaming');
+          },
+          onReasoningDelta: (text) => {
+            if (controller.signal.aborted) return;
+            setPendingReasoning((prev) => prev + text);
             setStatus('streaming');
           },
           onToolCallStart: (name) => {
@@ -660,7 +651,7 @@ export default function Home() {
         <SidebarInset className="min-h-0">
           <PromptInputProvider>
             <MainHeader onNewChat={handleNewChat} />
-            <div className={cn('flex flex-1 flex-col min-h-0 transition-opacity duration-500', initialized ? 'opacity-100' : 'opacity-0')}>
+            <div className={cn('relative flex flex-1 flex-col min-h-0 transition-opacity duration-500', initialized ? 'opacity-100' : 'opacity-0')}>
             {displayMessages.length === 0 && status === 'ready' ? (
               <div className="flex flex-1 flex-col items-center gap-0 justify-between md:justify-start md:pt-8">
                 <div className="flex flex-col items-center justify-center gap-4 p-8 h-auto">
@@ -702,8 +693,7 @@ export default function Home() {
             ) : (
               <>
                 <Conversation className="flex-1 min-h-0">
-                  <ScrollStateBridge onChange={setIsAtBottom} />
-                  <ConversationContent className="max-w-3xl mx-auto w-full py-8">
+                  <ConversationContent className="max-w-3xl mx-auto w-full px-8 pt-8 pb-48">
                     {displayMessages.map((msg, idx) => {
                       const isPending = msg.id === 'streaming';
                       const isError = msg.id === 'error';
@@ -734,18 +724,27 @@ export default function Home() {
                           <MessageContent>
                             {msg.parts.map((part, i) => {
                               if (part.type === 'text') {
-                                // pending 期间所有 text-delta 走下面的 ShinyText loading 区,
-                                // 让用户在 "创意实现中" 里看到 LLM 的实时旁白("正在为您…")
-                                if (isPending) return null;
-                                // 最终消息:有 tool-result(图/澄清/报错)时,LLM 的文字纯属冗余旁白,跳过
+                                // 有 tool-result(图/澄清/报错)时,LLM 的文字纯属冗余旁白,跳过
                                 if (hasToolResult) return null;
+                                // image generation / inpaint 的旁白走 ShinyText，不走 MessageResponse
+                                if (
+                                  isPending &&
+                                  pendingTool &&
+                                  (toolCallName === 'generate_image' ||
+                                    toolCallName === 'inpaint')
+                                ) {
+                                  return null;
+                                }
                                 return (
-                                  <p
+                                  <MessageResponse
                                     key={i}
-                                    className="whitespace-pre-wrap text-sm leading-relaxed"
+                                    isAnimating={isPending}
+                                    mode={isPending ? 'streaming' : 'static'}
+                                    animated={isPending ? { sep: 'char', stagger: 30 } : false}
+                                    className="text-sm leading-relaxed"
                                   >
                                     {part.text}
-                                  </p>
+                                  </MessageResponse>
                                 );
                               }
 
@@ -791,17 +790,27 @@ export default function Home() {
                                 if (part.result?.question) {
                                   return (
                                     <div key={i} className="space-y-2">
-                                      <p className="text-sm">{part.result.question}</p>
+                                      <MessageResponse
+                                        isAnimating={isPending}
+                                        mode={isPending ? 'streaming' : 'static'}
+                                        animated={isPending ? { sep: 'char', stagger: 30 } : false}
+                                        className="text-sm leading-relaxed"
+                                      >
+                                        {part.result.question}
+                                      </MessageResponse>
                                       {part.result.options?.length > 0 && (
                                         <div className="flex gap-2 flex-wrap">
                                           {part.result.options.map(
                                             (opt: string, idx: number) => (
-                                              <span
+                                              <button
                                                 key={idx}
-                                                className="text-xs px-3 py-1.5 rounded-full bg-muted text-muted-foreground border"
+                                                type="button"
+                                                disabled={status !== 'ready'}
+                                                className="text-xs px-3 py-1.5 rounded-full bg-muted text-muted-foreground border cursor-pointer transition-colors hover:bg-foreground/5 hover:text-foreground hover:border-foreground/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-muted disabled:hover:text-muted-foreground"
+                                                onClick={() => handleSubmit(opt, [])}
                                               >
                                                 {opt}
-                                              </span>
+                                              </button>
                                             )
                                           )}
                                         </div>
@@ -815,71 +824,103 @@ export default function Home() {
                             })}
                             {isPending &&
                               pendingParts.length === 0 &&
-                              (pendingTool &&
-                              (toolCallName === 'generate_image' ||
-                                toolCallName === 'inpaint') ? (
-                                <div className="flex max-w-sm flex-col gap-2">
-                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                                    <ShinyText
-                                      text={pendingStatusText(pendingText, toolCallName)}
-                                      speed={2}
-                                      delay={0}
-                                      color="#b5b5b5"
-                                      shineColor="#ffffff"
-                                      spread={120}
-                                      direction="left"
-                                      yoyo={false}
-                                      pauseOnHover={false}
-                                      disabled={false}
-                                      className="font-medium"
-                                    />
-                                    {toolCallName === 'generate_image' &&
-                                      formatRatioLabel(
-                                        imageOptions.aspectRatio
-                                      ) && (
-                                        <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                                          {formatRatioLabel(
-                                            imageOptions.aspectRatio
-                                          )}
-                                        </span>
-                                      )}
-                                    {toolCallName === 'generate_image' &&
-                                      imageOptions.quality && (
-                                        <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                                          {imageOptions.quality}
-                                        </span>
-                                      )}
-                                  </div>
-                                  <div
-                                    className="relative w-96 max-w-full overflow-hidden rounded-xl border bg-muted shadow-sm animate-pulse"
-                                    style={{
-                                      aspectRatio: pendingAspectRatioCss(
-                                        imageOptions.aspectRatio,
-                                        toolCallName
-                                      ),
-                                    }}
-                                  >
-                                    <div className="absolute inset-0 flex items-center justify-center">
-                                      <Sparkles className="size-10 text-muted-foreground/50" />
+                              (() => {
+                                if (pendingReasoning) {
+                                  return (
+                                    <div className="flex items-center gap-2 text-sm">
+                                      <ShinyText
+                                        text={pendingStatusText(toolCallName)}
+                                        speed={2}
+                                        delay={0}
+                                        color="#b5b5b5"
+                                        shineColor="#ffffff"
+                                        spread={120}
+                                        direction="left"
+                                        yoyo={false}
+                                        pauseOnHover={false}
+                                        disabled={false}
+                                      />
                                     </div>
-                                  </div>
-                                </div>
-                              ) : (
-                                <div className="flex items-center gap-2 text-sm">
-                                  <ShinyText
-                                    text={pendingStatusText(pendingText, toolCallName)}
-                                    speed={2}
-                                    delay={0}
-                                    color="#b5b5b5"
-                                    shineColor="#ffffff"
-                                    spread={120}
-                                    direction="left"
-                                    yoyo={false}
-                                    pauseOnHover={false}
-                                    disabled={false}
-                                  />
-                                </div>
-                              ))}
+                                  );
+                                }
+                                if (
+                                  pendingTool &&
+                                  (toolCallName === 'generate_image' ||
+                                    toolCallName === 'inpaint')
+                                ) {
+                                  return (
+                                    <div className="flex max-w-sm flex-col gap-2">
+                                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                                        <ShinyText
+                                          text={pendingStatusText(
+                                            toolCallName
+                                          )}
+                                          speed={2}
+                                          delay={0}
+                                          color="#b5b5b5"
+                                          shineColor="#ffffff"
+                                          spread={120}
+                                          direction="left"
+                                          yoyo={false}
+                                          pauseOnHover={false}
+                                          disabled={false}
+                                          className="font-medium"
+                                        />
+                                        {toolCallName === 'generate_image' &&
+                                          formatRatioLabel(
+                                            imageOptions.aspectRatio
+                                          ) && (
+                                            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                              {formatRatioLabel(
+                                                imageOptions.aspectRatio
+                                              )}
+                                            </span>
+                                          )}
+                                        {toolCallName === 'generate_image' &&
+                                          imageOptions.quality && (
+                                            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                              {imageOptions.quality}
+                                            </span>
+                                          )}
+                                      </div>
+                                      <div
+                                        className="relative w-96 max-w-full overflow-hidden rounded-xl border bg-muted shadow-sm animate-pulse"
+                                        style={{
+                                          aspectRatio: pendingAspectRatioCss(
+                                            imageOptions.aspectRatio,
+                                            toolCallName
+                                          ),
+                                        }}
+                                      >
+                                        <div className="absolute inset-0 flex items-center justify-center">
+                                          <Sparkles className="size-10 text-muted-foreground/50" />
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                }
+                                if (!pendingText) {
+                                  return (
+                                    <div className="flex items-center gap-2 text-sm">
+                                      <ShinyText
+                                        text={pendingStatusText(
+                                          toolCallName
+                                        )}
+                                        speed={2}
+                                        delay={0}
+                                        color="#b5b5b5"
+                                        shineColor="#ffffff"
+                                        spread={120}
+                                        direction="left"
+                                        yoyo={false}
+                                        pauseOnHover={false}
+                                        disabled={false}
+                                      />
+                                    </div>
+                                  );
+                                }
+                                return null;
+                              })()}
                           </MessageContent>
                           {showActions && !hasImage && text && (
                             <MessageActionsBar
@@ -893,11 +934,17 @@ export default function Home() {
                       );
                     })}
                   </ConversationContent>
-                  <ConversationScrollButton className="z-30 shadow-lg" />
+                  <ConversationScrollButton className="!bottom-44 z-30 shadow-lg" />
                 </Conversation>
 
-                <div className="shrink-0">
-                  <div className="max-w-3xl mx-auto w-full">
+                <div
+                  className="absolute bottom-0 left-0 right-0 pt-12 pointer-events-none"
+                  style={{
+                    background:
+                      'linear-gradient(to top, var(--background) 0%, var(--background) calc(100% - 48px), transparent 100%)',
+                  }}
+                >
+                  <div className="max-w-3xl mx-auto w-full pointer-events-auto px-4">
                     <PromptInputListener />
                     <ChatInputArea
                       status={status}
@@ -905,7 +952,7 @@ export default function Home() {
                       onSubmit={handleSubmit}
                       imageOptions={imageOptions}
                       onImageOptionsChange={setImageOptions}
-                      compact={!isAtBottom}
+                      compact={false}
                     />
                   </div>
                 </div>
